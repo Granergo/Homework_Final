@@ -1,0 +1,27 @@
+
+# Git
+.git
+.github
+
+# IDE
+.idea
+.vscode
+*.iml
+
+# Результаты локальной сборки
+target/
+out/
+dist/
+
+# Локальные данные приложения
+data/
+
+# Maven Wrapper не нужен: используется Maven из build image
+.mvn/
+mvnw
+mvnw.cmd
+
+# Временные файлы
+*.log
+.DS_Store
+Thumbs.db

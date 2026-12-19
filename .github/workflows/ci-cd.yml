@@ -1,6 +1,7 @@
 
 name: Link Shortener CI/CD
 
+# События, запускающие workflow
 on:
   push:
     branches:
@@ -12,15 +13,22 @@ on:
 
   workflow_dispatch:
 
+# Минимальные права по умолчанию
 permissions:
   contents: read
 
 jobs:
+
+  # ==========================================
+  # 1. СБОРКА И ТЕСТИРОВАНИЕ JAVA-ПРИЛОЖЕНИЯ
+  # ==========================================
+
   build-and-test:
     name: Build, test and package
     runs-on: ubuntu-latest
 
     steps:
+
       # Получаем исходный код
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -49,7 +57,7 @@ jobs:
           -Dexec.classpathScope=test
           org.codehaus.mojo:exec-maven-plugin:3.7.0:java
 
-      # Формируем дистрибутив
+      # Формируем дистрибутив приложения
       - name: Prepare application distribution
         run: |
           mkdir -p dist/link-shortener
@@ -87,10 +95,18 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  # Публикация Release выполняется только при отправке тега v*
+
+  # ==========================================
+  # 2. ПУБЛИКАЦИЯ GITHUB RELEASE
+  # ==========================================
+
   publish-release:
     name: Publish GitHub Release
+
+    # Ожидаем успешной сборки и тестирования
     needs: build-and-test
+
+    # Запускаем только для версионных Git-тегов
     if: startsWith(github.ref, 'refs/tags/v')
 
     runs-on: ubuntu-latest
@@ -99,6 +115,7 @@ jobs:
       contents: write
 
     steps:
+
       # Получаем готовый ZIP из предыдущей задачи
       - name: Download application distribution
         uses: actions/download-artifact@v8
@@ -117,3 +134,76 @@ jobs:
             --title "Link Shortener $GITHUB_REF_NAME" \
             --generate-notes \
             --verify-tag
+
+
+  # ==========================================
+  # 3. СБОРКА И ПУБЛИКАЦИЯ DOCKER-ОБРАЗА
+  # ==========================================
+
+  build-and-push-image:
+    name: Build and push Docker image to GHCR
+
+    # Запускаем после успешной сборки и тестирования
+    needs: build-and-test
+
+    # Не публикуем образы из Pull Request
+    if: github.event_name != 'pull_request'
+
+    runs-on: ubuntu-latest
+
+    # Разрешения для публикации в GHCR
+    permissions:
+      contents: read
+      packages: write
+
+    env:
+      REGISTRY: ghcr.io
+      IMAGE_NAME: granergo/homework-final
+
+    steps:
+
+      # Получаем исходный код
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      # Настраиваем Docker Buildx
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      # Авторизуемся в GitHub Container Registry
+      - name: Log in to GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Формируем теги и метаданные Docker-образа
+      - name: Extract Docker metadata
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          tags: |
+            type=ref,event=branch
+            type=ref,event=tag
+            type=sha,prefix=sha-
+            type=raw,value=latest,enable={{is_default_branch}}
+
+      # Собираем образ и публикуем его в GHCR
+      - name: Build and push Docker image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: ./Dockerfile
+          push: true
+
+          # Применяем сформированные теги
+          tags: ${{ steps.meta.outputs.tags }}
+
+          # Добавляем метаданные
+          labels: ${{ steps.meta.outputs.labels }}
+
+          # Кэшируем слои Docker-сборки
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
