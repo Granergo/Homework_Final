@@ -1,19 +1,29 @@
 
-name: Link Shortener CI/CD
+name: Конвейер CI/CD проекта Link Shortener
 
-# События, запускающие workflow
+# ==========================================
+# СОБЫТИЯ, ЗАПУСКАЮЩИЕ КОНВЕЙЕР
+# ==========================================
+
 on:
+  # Запуск при отправке изменений в любую ветку
+  # или при создании версии с тегом v*
   push:
     branches:
       - '**'
     tags:
       - 'v*'
 
+  # Запуск при создании или обновлении Pull Request
   pull_request:
 
+  # Возможность ручного запуска из интерфейса GitHub
   workflow_dispatch:
 
-# Минимальные права по умолчанию
+# ==========================================
+# ПРАВА ДОСТУПА ПО УМОЛЧАНИЮ
+# ==========================================
+
 permissions:
   contents: read
 
@@ -24,41 +34,41 @@ jobs:
   # ==========================================
 
   build-and-test:
-    name: Build, test and package
+    name: Сборка, тестирование и упаковка приложения
     runs-on: ubuntu-latest
 
     steps:
 
-      # Получаем исходный код
-      - name: Checkout repository
+      # Получение исходного кода репозитория
+      - name: Получение исходного кода
         uses: actions/checkout@v7
 
-      # Устанавливаем Java 17 и кэшируем Maven
-      - name: Set up Java 17
+      # Установка Java 17 и настройка кэширования Maven
+      - name: Установка Java 17 и настройка Maven
         uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '17'
           cache: maven
 
-      # Разрешаем запуск Maven Wrapper
-      - name: Make Maven Wrapper executable
+      # Предоставление разрешения на запуск Maven Wrapper
+      - name: Настройка прав запуска Maven Wrapper
         run: chmod +x ./mvnw
 
-      # Собираем приложение
-      - name: Build project
+      # Компиляция проекта, выполнение тестов и упаковка приложения
+      - name: Сборка проекта и выполнение тестов
         run: ./mvnw --batch-mode --no-transfer-progress clean package
 
-      # Проверяем сохранение данных
-      - name: Run persistence smoke test
+      # Дополнительная проверка сохранения данных приложения
+      - name: Проверка сохранения данных
         run: >
           ./mvnw --batch-mode --no-transfer-progress
           -Dexec.mainClass=com.linkshortener.test.PersistenceSmokeTest
           -Dexec.classpathScope=test
           org.codehaus.mojo:exec-maven-plugin:3.7.0:java
 
-      # Формируем дистрибутив приложения
-      - name: Prepare application distribution
+      # Подготовка готового дистрибутива приложения
+      - name: Подготовка дистрибутива приложения
         run: |
           mkdir -p dist/link-shortener
 
@@ -86,8 +96,8 @@ jobs:
           cd dist
           zip -r ../target/link-shortener.zip link-shortener
 
-      # Сохраняем готовый дистрибутив
-      - name: Upload application distribution
+      # Сохранение собранного дистрибутива в артефактах GitHub Actions
+      - name: Сохранение дистрибутива приложения
         uses: actions/upload-artifact@v7
         with:
           name: link-shortener-distribution
@@ -97,41 +107,42 @@ jobs:
 
 
   # ==========================================
-  # 2. ПУБЛИКАЦИЯ GITHUB RELEASE
+  # 2. ПУБЛИКАЦИЯ РЕЛИЗА GITHUB
   # ==========================================
 
   publish-release:
-    name: Publish GitHub Release
+    name: Создание и публикация релиза GitHub
 
-    # Ожидаем успешной сборки и тестирования
+    # Ожидание успешного завершения сборки и тестирования
     needs: build-and-test
 
-    # Запускаем только для версионных Git-тегов
+    # Публикация выполняется только при создании версии с тегом v*
     if: startsWith(github.ref, 'refs/tags/v')
 
     runs-on: ubuntu-latest
 
+    # Разрешение на создание релиза и загрузку файлов в репозиторий
     permissions:
       contents: write
 
     steps:
 
-      # Получаем готовый ZIP из предыдущей задачи
-      - name: Download application distribution
+      # Получение дистрибутива, созданного на предыдущем этапе
+      - name: Загрузка готового дистрибутива
         uses: actions/download-artifact@v8
         with:
           name: link-shortener-distribution
           path: dist
 
-      # Создаём GitHub Release и прикрепляем ZIP
-      - name: Create GitHub Release
+      # Создание релиза GitHub и прикрепление ZIP-архива
+      - name: Создание релиза и публикация дистрибутива
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           gh release create "$GITHUB_REF_NAME" \
             dist/link-shortener.zip \
             --repo "$GITHUB_REPOSITORY" \
-            --title "Link Shortener $GITHUB_REF_NAME" \
+            --title "Релиз Link Shortener $GITHUB_REF_NAME" \
             --generate-notes \
             --verify-tag
 
@@ -141,45 +152,46 @@ jobs:
   # ==========================================
 
   build-and-push-image:
-    name: Build and push Docker image to GHCR
+    name: Сборка и публикация Docker-образа в GHCR
 
-    # Запускаем после успешной сборки и тестирования
+    # Запуск только после успешной сборки и тестирования приложения
     needs: build-and-test
 
-    # Не публикуем образы из Pull Request
+    # Запрет публикации Docker-образов при выполнении Pull Request
     if: github.event_name != 'pull_request'
 
     runs-on: ubuntu-latest
 
-    # Разрешения для публикации в GHCR
+    # Права для чтения репозитория и публикации Docker-образов
     permissions:
       contents: read
       packages: write
 
+    # Адрес реестра и имя публикуемого Docker-образа
     env:
       REGISTRY: ghcr.io
       IMAGE_NAME: granergo/homework-final
 
     steps:
 
-      # Получаем исходный код
-      - name: Checkout repository
+      # Получение исходного кода репозитория
+      - name: Получение исходного кода
         uses: actions/checkout@v7
 
-      # Настраиваем Docker Buildx
-      - name: Set up Docker Buildx
+      # Настройка Docker Buildx для сборки образов
+      - name: Настройка Docker Buildx
         uses: docker/setup-buildx-action@v4
 
-      # Авторизуемся в GitHub Container Registry
-      - name: Log in to GHCR
+      # Авторизация в GitHub Container Registry
+      - name: Авторизация в реестре GHCR
         uses: docker/login-action@v4
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # Формируем теги и метаданные Docker-образа
-      - name: Extract Docker metadata
+      # Формирование тегов и метаданных Docker-образа
+      - name: Формирование метаданных Docker-образа
         id: meta
         uses: docker/metadata-action@v6
         with:
@@ -190,20 +202,72 @@ jobs:
             type=sha,prefix=sha-
             type=raw,value=latest,enable={{is_default_branch}}
 
-      # Собираем образ и публикуем его в GHCR
-      - name: Build and push Docker image
+      # Сборка Docker-образа и его публикация в GHCR
+      - name: Сборка и отправка Docker-образа в GHCR
+        id: build
         uses: docker/build-push-action@v7
+        env:
+          # Отключение стандартной англоязычной сводки Docker
+          DOCKER_BUILD_SUMMARY: "false"
         with:
           context: .
           file: ./Dockerfile
           push: true
 
-          # Применяем сформированные теги
+          # Применение сформированных тегов
           tags: ${{ steps.meta.outputs.tags }}
 
-          # Добавляем метаданные
+          # Добавление метаданных к Docker-образу
           labels: ${{ steps.meta.outputs.labels }}
 
-          # Кэшируем слои Docker-сборки
+          # Использование кэша для ускорения последующих сборок
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      # ==========================================
+      # 4. ФОРМИРОВАНИЕ РУССКОЯЗЫЧНОЙ СВОДКИ
+      # ==========================================
+
+      # Создание отчёта независимо от результата Docker-сборки
+      - name: Формирование отчёта о Docker-сборке
+        if: always()
+        env:
+          IMAGE: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          IMAGE_TAGS: ${{ steps.meta.outputs.tags }}
+          IMAGE_DIGEST: ${{ steps.build.outputs.digest }}
+          BUILD_STATUS: ${{ job.status }}
+        run: |
+          case "$BUILD_STATUS" in
+            success) RESULT="Успешно" ;;
+            failure) RESULT="Ошибка" ;;
+            cancelled) RESULT="Отменено" ;;
+            *) RESULT="Неизвестный статус: $BUILD_STATUS" ;;
+          esac
+
+          {
+            echo "## Сводка сборки Docker-образа"
+            echo
+            echo "- **Образ:** \`$IMAGE\`"
+            echo "- **Результат сборки:** $RESULT"
+
+            if [ -n "$IMAGE_DIGEST" ]; then
+              echo "- **Идентификатор образа (Digest):** \`$IMAGE_DIGEST\`"
+            fi
+
+            echo
+            echo "### Опубликованные теги"
+
+            if [ -n "$IMAGE_TAGS" ]; then
+              while IFS= read -r tag; do
+                [ -n "$tag" ] && echo "- \`$tag\`"
+              done <<< "$IMAGE_TAGS"
+            else
+              echo "- Теги отсутствуют. Проверьте журнал сборки."
+            fi
+
+            echo
+            echo "### Сведения о публикации"
+            echo "Docker-образ публикуется в GitHub Container Registry."
+            echo
+            echo "Адрес реестра: \`ghcr.io\`"
+          } >> "$GITHUB_STEP_SUMMARY"
